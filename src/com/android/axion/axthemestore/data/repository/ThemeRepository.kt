@@ -38,7 +38,7 @@ class ThemeRepository(private val context: Context) {
     companion object {
         private const val TAG = "ThemeRepository"
         private const val THEMES_JSON_URL = 
-            "https://raw.githubusercontent.com/Madara-Lab/AxThemeStore_themes_repository/16.2/themes.json"
+            "https://raw.githubusercontent.com/Madara-273-LAB/AxThemeStore_themes_repository/16.2/themes.json"
         private const val CACHE_DURATION_MS = 0L
         private const val CACHE_FILE_NAME = "themes_cache.json"
 
