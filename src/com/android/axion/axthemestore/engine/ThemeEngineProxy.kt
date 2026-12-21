@@ -18,12 +18,14 @@ package com.android.axion.axthemestore.engine
 
 import android.content.Context
 import android.content.om.OverlayManager
+import android.content.pm.PackageManager
 import android.content.res.ThemeEngine
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import com.android.axion.axthemestore.data.model.StandardComponents
 import org.json.JSONObject
 
 class ThemeEngineProxy(private val context: Context) {
@@ -36,7 +38,7 @@ class ThemeEngineProxy(private val context: Context) {
         }
         private val workerHandler: Handler by lazy { Handler(workerThread.looper) }
 
-        const val SETTINGS_THEME_ENGINE_DATA = "theme_engine_data"
+        const val SETTINGS_THEME_ENGINE_DATA = ThemeEngine.SETTINGS_THEME_ENGINE_DATA
 
         private val SYNCED_OVERLAY_CATEGORIES = setOf(
             "android.theme.customization.icon_pack.android",
@@ -274,10 +276,17 @@ class ThemeEngineProxy(private val context: Context) {
     fun getCategoryThemes(): Map<String, String> = getThemeConfig().categoryThemes
 
     private fun buildUpdatedCategoryConfig(config: ThemeEngineConfig, newCategoryThemes: Map<String, String>): ThemeEngineConfig {
-        val uniquePackages = newCategoryThemes.values.toSet()
+        val overlays = newCategoryThemes.filterKeys { it !in StandardComponents.UDFPS_RESOURCE_CATEGORIES }
+        val previousOverlays = config.categoryThemes.filterKeys {
+            it !in StandardComponents.UDFPS_RESOURCE_CATEGORIES
+        }
+        if (overlays == previousOverlays) {
+            return config.copy(categoryThemes = newCategoryThemes)
+        }
+        val uniquePackages = overlays.values.toSet()
         return config.copy(
             iconTheme = if (uniquePackages.size == 1) uniquePackages.first() else null,
-            iconThemeTargets = newCategoryThemes.keys.toList(),
+            iconThemeTargets = overlays.keys.toList(),
             categoryThemes = newCategoryThemes
         )
     }
@@ -286,6 +295,7 @@ class ThemeEngineProxy(private val context: Context) {
         try {
             val om = context.getSystemService(OverlayManager::class.java) ?: return
             for (oldPkg in oldPackages) {
+                if (isUdfpsResourcePackage(oldPkg)) continue
                 try {
                     om.setEnabled(oldPkg, false, UserHandle.SYSTEM)
                     Log.d(TAG, "disabled overlay: $oldPkg")
@@ -293,7 +303,7 @@ class ThemeEngineProxy(private val context: Context) {
                     Log.w(TAG, "Failed to disable overlay: $oldPkg", e)
                 }
             }
-            packageName ?: return
+            if (packageName == null || isUdfpsResourcePackage(packageName)) return
             workerHandler.postDelayed({
                 try {
                     om.setEnabledExclusiveInCategory(packageName, UserHandle.SYSTEM)
@@ -305,6 +315,15 @@ class ThemeEngineProxy(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply overlays for $packageName", e)
         }
+    }
+
+    // SystemUI reads these drawables from the selected package in SETTINGS_THEME_ENGINE_DATA.
+    private fun isUdfpsResourcePackage(packageName: String): Boolean = try {
+        val info = context.packageManager.getPackageInfo(packageName, 0)
+        info.overlayTarget == "com.android.systemui" &&
+            info.overlayCategory in StandardComponents.UDFPS_RESOURCE_CATEGORIES
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
     }
 
     private fun syncOverlayPackagesSettings(categoryThemes: Map<String, String>) {

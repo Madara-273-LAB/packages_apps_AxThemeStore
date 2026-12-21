@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.android.axion.axthemestore.data.model.IconPack
+import com.android.axion.axthemestore.data.model.StandardComponents
 import android.content.Intent
 import java.io.File
 import java.net.HttpURLConnection
@@ -316,8 +317,12 @@ class ThemeRepository(private val context: Context) {
                     } ?: packageName
 
                     val theme = if (isRroTheme) {
-                        val componentId = overlayCategory!!.removePrefix("android.theme.customization.")
-                        val uiCategory = overlayCategory.removePrefix("android.theme.customization.")
+                        val uiCategory = overlayCategory!!.removePrefix("android.theme.customization.")
+                        val componentId = if (overlayCategory in StandardComponents.UDFPS_RESOURCE_CATEGORIES) {
+                            overlayCategory
+                        } else {
+                            uiCategory
+                        }
                         Theme(
                             id = "local_$packageName",
                             name = appLabel,

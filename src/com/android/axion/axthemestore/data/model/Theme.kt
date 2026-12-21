@@ -132,6 +132,11 @@ object StandardComponents {
     const val BACK_GESTURE = "back_gesture"
     const val CHARGING_ANIMATION = "charging_animation"
     const val BATTERY_STYLE = "battery_style"
+
+    val UDFPS_RESOURCE_CATEGORIES = setOf(
+        "android.theme.customization.udfps_icon",
+        "android.theme.customization.udfps_animation",
+    )
 }
 
 data class IconPack(

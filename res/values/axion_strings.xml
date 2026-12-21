@@ -88,4 +88,6 @@
     <string name="clear">Clear</string>
 
     <string name="default_ui_style">Default (Axion)</string>
+    <string name="theme_udfps_icons">Fingerprint icons</string>
+    <string name="theme_udfps_animations">Fingerprint animations</string>
 </resources>

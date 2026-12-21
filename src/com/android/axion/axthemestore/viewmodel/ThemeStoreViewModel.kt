@@ -22,6 +22,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.axion.axthemestore.data.model.IconPack
+import com.android.axion.axthemestore.data.model.StandardComponents
 import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeCategory
 import com.android.axion.axthemestore.data.model.ThemeInstallState
@@ -486,6 +487,11 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         }
                     }
                 }
+                if (overlay.componentId in StandardComponents.UDFPS_RESOURCE_CATEGORIES &&
+                    !repository.isThemeInstalled(overlay.packageName)
+                ) {
+                    themeEngineProxy.clearCategoryThemesForPackage(overlay.packageName)
+                }
             }
             
             if (theme.isUnified) {
@@ -494,7 +500,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 themeEngineProxy.clearCategoryThemesForPackage(packageName)
             } else {
                 val categories = theme.overlays.map { it.componentId }
-                themeEngineProxy.disableThemeOverlays(categories)
+                    .filterNot { it in StandardComponents.UDFPS_RESOURCE_CATEGORIES }
+                if (categories.isNotEmpty()) themeEngineProxy.disableThemeOverlays(categories)
             }
             
             refreshComponentStates()

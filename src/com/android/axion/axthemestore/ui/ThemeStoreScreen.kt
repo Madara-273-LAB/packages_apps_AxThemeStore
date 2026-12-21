@@ -129,7 +129,8 @@ fun CategoryThemesScreen(
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
     
     val category = uiState.categories.find { it.id == categoryId }
-    val categoryName = category?.name ?: "Themes"
+    val categoryName = udfpsCategoryTitle(categoryId)?.let { stringResource(it) }
+        ?: category?.name ?: "Themes"
     
     val categoryThemes = if (categoryId == "local") {
         uiState.themes.filter { it.isLocal }
@@ -484,7 +485,8 @@ private fun BrowseScreen(
                             if (categoryThemes.isNotEmpty()) {
                                 item {
                                     ThemeSection(
-                                        title = category.name,
+                                        title = udfpsCategoryTitle(category.id)?.let { stringResource(it) }
+                                            ?: category.name,
                                         themes = categoryThemes,
                                         themeStates = themeStates,
                                         onThemeClick = onThemeClick
@@ -498,6 +500,13 @@ private fun BrowseScreen(
         }
     }
 }
+
+internal fun udfpsCategoryTitle(categoryId: String): Int? =
+    when (categoryId.removePrefix("android.theme.customization.")) {
+        "udfps_icon" -> R.string.theme_udfps_icons
+        "udfps_animation" -> R.string.theme_udfps_animations
+        else -> null
+    }
 
 @Composable
 private fun ThemeSection(

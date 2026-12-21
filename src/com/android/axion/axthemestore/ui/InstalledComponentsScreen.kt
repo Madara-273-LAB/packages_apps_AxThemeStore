@@ -234,7 +234,9 @@ private fun ComponentCard(
     }
 }
 
+@Composable
 private fun getCategoryDisplayName(categoryId: String): String {
+    udfpsCategoryTitle(categoryId)?.let { return stringResource(it) }
     return when (categoryId) {
         "android" -> "Android Framework"
         "systemui" -> "System UI"
@@ -248,6 +250,7 @@ private fun getCategoryDisplayName(categoryId: String): String {
 }
 
 private fun getCategoryIcon(categoryId: String): ImageVector {
+    if (udfpsCategoryTitle(categoryId) != null) return Icons.Default.Fingerprint
     return when (categoryId) {
         "wifi" -> Icons.Default.Wifi
         "signal" -> Icons.Default.SignalCellularAlt
