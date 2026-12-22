@@ -105,9 +105,11 @@ fun InstalledComponentsScreen(
                 
                 items(categoryThemes.entries.toList()) { (category, packageName) ->
                     ComponentCard(
-                        componentName = getCategoryDisplayName(category),
+                        componentName = themeCategoryTitle(category)?.let { stringResource(it) }
+                            ?: category.removePrefix("android.theme.customization.")
+                                .replace('_', ' ').replaceFirstChar { it.uppercase() },
                         packageOrId = packageName,
-                        icon = getCategoryIcon(category),
+                        icon = themeCategoryIcon(category),
                         isBuiltIn = false
                     )
                 }
@@ -231,34 +233,5 @@ private fun ComponentCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun getCategoryDisplayName(categoryId: String): String {
-    udfpsCategoryTitle(categoryId)?.let { return stringResource(it) }
-    return when (categoryId) {
-        "android" -> "Android Framework"
-        "systemui" -> "System UI"
-        "wifi" -> "WiFi Icons"
-        "signal" -> "Signal Icons"
-        "back_gesture" -> "Back Gesture"
-        "charging_animation" -> "Charging Animation"
-        "battery_style" -> "Battery Style"
-        else -> categoryId.replace('_', ' ').replaceFirstChar { it.uppercase() }
-    }
-}
-
-private fun getCategoryIcon(categoryId: String): ImageVector {
-    if (udfpsCategoryTitle(categoryId) != null) return Icons.Default.Fingerprint
-    return when (categoryId) {
-        "wifi" -> Icons.Default.Wifi
-        "signal" -> Icons.Default.SignalCellularAlt
-        "systemui" -> Icons.Default.SettingsApplications
-        "android" -> Icons.Default.Android
-        "back_gesture" -> Icons.Default.SwipeLeft
-        "charging_animation" -> Icons.Default.Bolt
-        "battery_style" -> Icons.Default.BatteryFull
-        else -> Icons.Default.Category
     }
 }

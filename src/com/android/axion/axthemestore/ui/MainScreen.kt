@@ -89,9 +89,6 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
                 onThemeClick = { theme ->
                     navController.navigate("detail/${theme.id}")
                 },
-                onNavigateToCategory = { categoryId ->
-                    navController.navigate("category/$categoryId")
-                },
                 onNavigateToInstalledComponents = {
                     navController.navigate("installed_components")
                 }

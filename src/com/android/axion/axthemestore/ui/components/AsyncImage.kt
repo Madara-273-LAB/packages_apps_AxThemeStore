@@ -33,6 +33,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.android.axion.axthemestore.R
 import kotlinx.coroutines.*
 import java.net.URL
 
@@ -128,7 +130,7 @@ fun AsyncNetworkImage(
                 ) {
                     Icon(
                         imageVector = Icons.Default.BrokenImage,
-                        contentDescription = "Failed to load image",
+                        contentDescription = stringResource(R.string.theme_preview_load_failed),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier.size(32.dp)
                     )

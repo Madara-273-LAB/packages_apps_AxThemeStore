@@ -20,9 +20,7 @@ package com.android.axion.axthemestore.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -61,7 +59,7 @@ import com.android.axion.axthemestore.ui.components.ImagePlaceholder
 import com.android.axion.axthemestore.ui.components.ThemePackagePreview
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ThemeDetailScreen(
     theme: Theme,
@@ -144,7 +142,7 @@ fun ThemeDetailScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 
                 Text(
-                    text = "by ${theme.author}",
+                    text = stringResource(R.string.theme_author, theme.author),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -239,12 +237,13 @@ fun ThemeDetailScreen(
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(theme.tags.size) { index ->
-                            TagChip(tag = theme.tags[index])
+                        theme.tags.forEach { tag ->
+                            TagChip(tag = tag)
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
@@ -305,7 +304,7 @@ private fun ComponentOverlayItem(overlay: ThemeOverlay) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = overlay.componentId.replaceFirstChar { it.uppercase() },
+                text = getComponentDisplayName(overlay.componentId),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
@@ -368,31 +367,25 @@ private fun UnifiedComponentItem(
     }
 }
 
-private fun getComponentDisplayName(componentId: String): String {
-    return when (componentId) {
-        "statusbar_wifi", "wifi" -> "WiFi Icons"
-        "statusbar_signal", "signal" -> "Signal Icons"
-        "android" -> "Android Framework"
-        "systemui", "systemui_icons" -> "System UI"
-        "ui_qs" -> "QuickSettings Style"
-        "ui_volume" -> "Volume Panel Style"
-        "ui_style" -> "UI Style"
-        else -> componentId.replaceFirstChar { it.uppercase() }
-    }
-}
+@Composable
+private fun getComponentDisplayName(componentId: String): String =
+    themeCategoryTitle(componentId)?.let { stringResource(it) }
+        ?: componentId.removePrefix("android.theme.customization.")
+            .replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-private fun getComponentDescription(componentId: String): String {
-    return when (componentId) {
-        "statusbar_wifi", "wifi" -> "WiFi signal indicators in status bar"
-        "statusbar_signal", "signal" -> "Mobile network indicators in status bar"
-        "android" -> "Core Android framework icons"
-        "systemui", "systemui_icons" -> "Status bar and quick settings icons"
-        "ui_qs" -> "QuickSettings tiles and brightness slider style"
-        "ui_volume" -> "Volume panel appearance"
-        "ui_style" -> "Overall UI appearance"
-        else -> "Theme component"
+@Composable
+private fun getComponentDescription(componentId: String): String = stringResource(
+    when (componentId.removePrefix("android.theme.customization.")) {
+        "statusbar_wifi", "wifi", "wifi_icon" -> R.string.theme_component_wifi_desc
+        "statusbar_signal", "signal", "signal_icon" -> R.string.theme_component_signal_desc
+        "android", "icon_pack.android" -> R.string.theme_component_android_desc
+        "systemui", "systemui_icons", "icon_pack.systemui" -> R.string.theme_component_system_ui_desc
+        "ui_qs" -> R.string.theme_component_quick_settings_desc
+        "ui_volume" -> R.string.theme_component_volume_desc
+        "ui_style" -> R.string.theme_component_ui_style_desc
+        else -> R.string.theme_component_desc
     }
-}
+)
 
 @Composable
 private fun ComponentSelectionItem(
@@ -425,7 +418,7 @@ private fun ComponentSelectionItem(
             )
             if (currentSource != null) {
                 Text(
-                    text = "Currently from: $currentSource",
+                    text = stringResource(R.string.theme_current_source, currentSource),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary
                 )

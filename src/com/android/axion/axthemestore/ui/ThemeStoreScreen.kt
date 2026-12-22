@@ -18,15 +18,14 @@
 
 package com.android.axion.axthemestore.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -34,32 +33,34 @@ import androidx.compose.material3.*
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.data.model.Theme
-import com.android.axion.axthemestore.data.model.ThemeCategory
 import com.android.axion.axthemestore.data.model.ThemeInstallState
-import com.android.axion.axthemestore.engine.ThemeEngineProxy
 import com.android.axion.axthemestore.ui.components.AsyncNetworkImage
 import com.android.axion.axthemestore.ui.components.BackGesturePreview
 import com.android.axion.axthemestore.ui.components.BatteryStylePreview
 import com.android.axion.axthemestore.ui.components.ThemeCard
-import com.android.axion.axthemestore.ui.components.ImagePlaceholder
 import com.android.axion.axthemestore.ui.components.ThemePackagePreview
 import com.android.axion.axthemestore.viewmodel.ThemeStoreUiState
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
@@ -69,7 +70,6 @@ import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 fun ThemeStoreScreen(
     viewModel: ThemeStoreViewModel,
     onThemeClick: (Theme) -> Unit,
-    onNavigateToCategory: (String) -> Unit = {},
     onNavigateToInstalledComponents: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,6 +77,8 @@ fun ThemeStoreScreen(
     
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+    var expandedSections by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val browseListState = rememberLazyListState()
     
     Scaffold { paddingValues ->
         Column(
@@ -108,8 +110,13 @@ fun ThemeStoreScreen(
                     onSearchClick = { isSearchActive = true },
                     onRefresh = { viewModel.loadThemes(forceRefresh = true) },
                     onThemeClick = onThemeClick,
-                    onNavigateToCategory = onNavigateToCategory,
-
+                    listState = browseListState,
+                    expandedSections = expandedSections,
+                    onToggleSection = { id ->
+                        expandedSections = ArrayList(
+                            if (id in expandedSections) expandedSections - id else expandedSections + id
+                        )
+                    },
                     onNavigateToInstalledComponents = onNavigateToInstalledComponents
                 )
             }
@@ -129,8 +136,8 @@ fun CategoryThemesScreen(
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
     
     val category = uiState.categories.find { it.id == categoryId }
-    val categoryName = udfpsCategoryTitle(categoryId)?.let { stringResource(it) }
-        ?: category?.name ?: "Themes"
+    val categoryName = themeCategoryTitle(categoryId)?.let { stringResource(it) }
+        ?: category?.name ?: stringResource(R.string.themes)
     
     val categoryThemes = if (categoryId == "local") {
         uiState.themes.filter { it.isLocal }
@@ -388,8 +395,9 @@ private fun BrowseScreen(
     onSearchClick: () -> Unit,
     onRefresh: () -> Unit,
     onThemeClick: (Theme) -> Unit,
-    onNavigateToCategory: (String) -> Unit,
-
+    listState: LazyListState,
+    expandedSections: List<String>,
+    onToggleSection: (String) -> Unit,
     onNavigateToInstalledComponents: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -445,54 +453,59 @@ private fun BrowseScreen(
                 if (uiState.themes.isEmpty()) {
                     EmptyState(isSearching = false)
                 } else {
-                    val themesByCategory = uiState.themes.groupBy { it.category }
-                    
-                    val installedThemes = uiState.themes.filter { theme ->
-                        val state = themeStates[theme.id]
-                        state is ThemeInstallState.Installed || 
-                        state is ThemeInstallState.InstalledInactive ||
-                        theme.isLocal
+                    val themesByCategory = remember(uiState.themes) {
+                        uiState.themes.groupBy { it.category }
                     }
-                    
-                    val featuredThemes = remember(uiState.themes) { uiState.themes.shuffled().take(3) }
+                    val installedThemes = remember(uiState.themes, themeStates) {
+                        uiState.themes.filter { theme ->
+                            theme.isLocal || themeStates[theme.id] is ThemeInstallState.Installed ||
+                                themeStates[theme.id] is ThemeInstallState.InstalledInactive
+                        }
+                    }
+                    val featuredThemes = remember(uiState.themes) {
+                        uiState.themes.shuffled().take(SECTION_PREVIEW_LIMIT)
+                    }
+
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        state = listState,
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     ) {
-                        if (featuredThemes.isNotEmpty()) {
-                            item {
-                                FeaturedCarousel(
-                                    themes = featuredThemes,
-                                    themeStates = themeStates,
-                                    onThemeClick = onThemeClick
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                            }
-                        }
-                        
-                        if (installedThemes.isNotEmpty()) {
-                            item {
-                                ThemeSection(
-                                    title = stringResource(R.string.installed),
-                                    themes = installedThemes,
-                                    themeStates = themeStates,
-                                    onThemeClick = onThemeClick
-                                )
-                            }
-                        }
-                        
-                        uiState.categories.forEach { category ->
-                            val categoryThemes = themesByCategory[category.id] ?: emptyList()
-                            if (categoryThemes.isNotEmpty()) {
-                                item {
-                                    ThemeSection(
-                                        title = udfpsCategoryTitle(category.id)?.let { stringResource(it) }
-                                            ?: category.name,
-                                        themes = categoryThemes,
-                                        themeStates = themeStates,
-                                        onThemeClick = onThemeClick
-                                    )
-                                }
-                            }
+                        themeSection(
+                            id = "featured",
+                            title = { stringResource(R.string.featured) },
+                            icon = Icons.Default.Star,
+                            themes = featuredThemes,
+                            themeStates = themeStates,
+                            expanded = false,
+                            onToggleSection = onToggleSection,
+                            onThemeClick = onThemeClick,
+                        )
+                        themeSection(
+                            id = "installed",
+                            title = { stringResource(R.string.installed) },
+                            icon = Icons.Default.Layers,
+                            themes = installedThemes,
+                            themeStates = themeStates,
+                            expanded = "installed" in expandedSections,
+                            onToggleSection = onToggleSection,
+                            onThemeClick = onThemeClick,
+                        )
+                        uiState.categories.filterNot { it.id == "local" }.forEach { category ->
+                            val id = "category:${category.id}"
+                            themeSection(
+                                id = id,
+                                title = {
+                                    themeCategoryTitle(category.id)?.let { stringResource(it) }
+                                        ?: category.name
+                                },
+                                icon = themeCategoryIcon(category.id),
+                                themes = themesByCategory[category.id].orEmpty(),
+                                themeStates = themeStates,
+                                expanded = id in expandedSections,
+                                onToggleSection = onToggleSection,
+                                onThemeClick = onThemeClick,
+                            )
                         }
                     }
                 }
@@ -501,61 +514,101 @@ private fun BrowseScreen(
     }
 }
 
-internal fun udfpsCategoryTitle(categoryId: String): Int? =
-    when (categoryId.removePrefix("android.theme.customization.")) {
-        "udfps_icon" -> R.string.theme_udfps_icons
-        "udfps_animation" -> R.string.theme_udfps_animations
-        else -> null
-    }
+private const val SECTION_PREVIEW_LIMIT = 3
+private val SECTION_PLACEMENT_SPEC = tween<IntOffset>(durationMillis = 260)
 
-@Composable
-private fun ThemeSection(
-    title: String,
+private fun LazyListScope.themeSection(
+    id: String,
+    title: @Composable () -> String,
+    icon: ImageVector,
     themes: List<Theme>,
     themeStates: Map<String, ThemeInstallState>,
-    onThemeClick: (Theme) -> Unit
+    expanded: Boolean,
+    onToggleSection: (String) -> Unit,
+    onThemeClick: (Theme) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 16.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+    if (themes.isEmpty()) return
+
+    val expandable = themes.size > SECTION_PREVIEW_LIMIT
+    val visibleThemes = if (expanded) themes else themes.take(SECTION_PREVIEW_LIMIT)
+
+    item(key = "$id:header", contentType = "section_header") {
+        val action = when {
+            !expandable -> null
+            expanded -> stringResource(R.string.collapse_theme_section)
+            else -> stringResource(R.string.show_more_themes, themes.size - SECTION_PREVIEW_LIMIT)
         }
-        
-        val chunkedThemes = themes.chunked(3)
-        
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        val headerClick = if (action != null) {
+            Modifier.clickable(role = Role.Button, onClickLabel = action) { onToggleSection(id) }
+        } else {
+            Modifier
+        }
+        Surface(
+            modifier = Modifier
+                .animateItem(fadeInSpec = null, placementSpec = SECTION_PLACEMENT_SPEC, fadeOutSpec = null)
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 2.dp),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            items(chunkedThemes.size) { chunkIndex ->
-                val chunk = chunkedThemes[chunkIndex]
-                Column(
-                    modifier = Modifier.width(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    chunk.forEach { theme ->
-                        ThemeListItem(
-                            theme = theme,
-                            installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
-                            onClick = { onThemeClick(theme) }
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .then(headerClick)
+                    .semantics { heading() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = title(),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (action != null) {
+                    val rotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "Section chevron rotation",
+                    )
+                    Box(
+                        modifier = Modifier.size(36.dp)
+                            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp).rotate(rotation),
                         )
                     }
                 }
             }
         }
+    }
+    itemsIndexed(
+        visibleThemes,
+        key = { _, theme -> "$id:theme:${theme.id}" },
+        contentType = { _, _ -> "theme_row" },
+    ) { index, theme ->
+        val shape = if (index == visibleThemes.lastIndex) {
+            RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+        } else {
+            RoundedCornerShape(6.dp)
+        }
+        ThemeListItem(
+            theme = theme,
+            installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+            onClick = { onThemeClick(theme) },
+            modifier = Modifier.animateItem(
+                fadeInSpec = tween(durationMillis = 140, delayMillis = 120),
+                placementSpec = SECTION_PLACEMENT_SPEC,
+                fadeOutSpec = tween(durationMillis = 95),
+            ).padding(bottom = 2.dp),
+            shape = shape,
+        )
     }
 }
 
@@ -563,444 +616,104 @@ private fun ThemeSection(
 private fun ThemeListItem(
     theme: Theme,
     installState: ThemeInstallState,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp),
+    shape: Shape = MaterialTheme.shapes.medium,
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        color = Color.Transparent
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(MaterialTheme.shapes.small)
-            ) {
-                val isInstalled = installState is ThemeInstallState.Installed ||
-                                  installState is ThemeInstallState.InstalledInactive
-                val packageName = theme.overlays.firstOrNull()?.packageName ?: ""
-                val category = theme.category.ifEmpty { theme.overlays.firstOrNull()?.componentId ?: "" }
-                val isBattery = packageName.contains("battery") || category.contains("battery")
-                val isBackGesture = packageName.contains("back_gesture") || category.contains("back_gesture")
-                val isChargingAnim = packageName.contains("charging_animation") || category.contains("charging_animation")
-
-                run {
-                    val previewResIds = getLocalPreviewResIds(LocalContext.current, packageName)
-                    if (previewResIds.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(previewResIds.first()),
-                                contentDescription = null,
-                                modifier = Modifier.size(32.dp),
-                                colorFilter = ColorFilter.tint(
-                                    MaterialTheme.colorScheme.onSurface)
-                            )
-                        }
-                    } else if (isBattery) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BatteryStylePreview(
-                                packageName = packageName,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    } else if (isBackGesture) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BackGesturePreview(modifier = Modifier.fillMaxSize())
-                        }
-                    } else if (isChargingAnim) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.BatteryChargingFull,
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else if (isInstalled && packageName.isNotEmpty()) {
-                        ThemePackagePreview(
-                            packageName = packageName,
-                            modifier = Modifier.fillMaxSize(),
-                            showSingleIcon = true
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            ThemeThumbnail(theme, installState)
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = theme.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = theme.description.ifEmpty { theme.category },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                
-                val stateText = when (installState) {
-                    is ThemeInstallState.Installed -> "Active"
-                    is ThemeInstallState.InstalledInactive -> "Installed"
-                    else -> null
-                }
-                stateText?.let {
+                if (theme.description.isNotBlank()) {
                     Text(
-                        text = "✓ $it",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = theme.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            
-            if (theme.previewImages.size > 1) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 48.dp, height = 80.dp)
-                        .clip(MaterialTheme.shapes.extraSmall)
-                ) {
-                    AsyncNetworkImage(
-                        url = theme.previewImages[1],
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactThemeCard(
-    theme: Theme,
-    installState: ThemeInstallState,
-    onClick: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier
-            .width(140.dp),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(100.dp)
-                    .clip(MaterialTheme.shapes.medium)
-            ) {
-                val isInstalled = installState is ThemeInstallState.Installed || 
-                                  installState is ThemeInstallState.InstalledInactive
-                val packageName = theme.overlays.firstOrNull()?.packageName
-                
-                when {
-                    theme.previewImages.isNotEmpty() -> {
-                        AsyncNetworkImage(
-                            url = theme.previewImages.first(),
-                            contentDescription = theme.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                            errorContent = {
-                                if (isInstalled && packageName != null) {
-                                    ThemePackagePreview(
-                                        packageName = packageName,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    ImagePlaceholder(modifier = Modifier.fillMaxSize())
-                                }
-                            }
-                        )
-                    }
-                    isInstalled && packageName != null -> {
-                        ThemePackagePreview(
-                            packageName = packageName,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    else -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = null,
-                                modifier = Modifier.size(32.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                
-                val stateColor = when (installState) {
-                    is ThemeInstallState.Installed -> MaterialTheme.colorScheme.primary
-                    is ThemeInstallState.InstalledInactive -> MaterialTheme.colorScheme.secondary
+                val stateLabel = when (installState) {
+                    is ThemeInstallState.Installed -> R.string.active
+                    is ThemeInstallState.InstalledInactive -> R.string.theme_status_installed
                     else -> null
                 }
-                stateColor?.let { color ->
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(color)
+                if (stateLabel != null) {
+                    Text(
+                        text = stringResource(stateLabel),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
-            
-            Column(
-                modifier = Modifier.padding(12.dp)
-            ) {
-                Text(
-                    text = theme.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = theme.author,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun FeaturedCarousel(
-    themes: List<Theme>,
-    themeStates: Map<String, ThemeInstallState>,
-    onThemeClick: (Theme) -> Unit
-) {
-    val pagerState = rememberPagerState(pageCount = { themes.size })
-    
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.featured),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp)
-        )
-        
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            pageSpacing = 16.dp,
-            modifier = Modifier.height(200.dp)
-        ) { page ->
-            val theme = themes[page]
-            FeaturedThemeCard(
-                theme = theme, 
-                installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
-                onClick = { onThemeClick(theme) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun FeaturedThemeCard(
-    theme: Theme,
-    installState: ThemeInstallState,
-    onClick: () -> Unit
-) {
-    val containerColor = MaterialTheme.colorScheme.primaryContainer
-    val scrimmedBg = lerp(containerColor, Color.Black, 0.6f)
-    val textColor = if (scrimmedBg.luminance() < 0.4f) Color.White else Color.Black
-
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxSize(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor
-        )
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            FeaturedPreviewContent(theme = theme, iconTint = textColor)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.6f)
-                            ),
-                            startY = 100f
-                        )
-                    )
-            )
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = theme.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor
-                )
-                Text(
-                    text = theme.author,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textColor.copy(alpha = 0.8f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeaturedPreviewContent(theme: Theme, iconTint: Color) {
+private fun ThemeThumbnail(theme: Theme, installState: ThemeInstallState) {
     val context = LocalContext.current
-    val previewMap = remember {
-        val map = mutableMapOf<String, String>()
-        try {
-            val entries = context.resources.getStringArray(R.array.overlay_preview_map)
-            for (entry in entries) {
-                val parts = entry.split("|", limit = 2)
-                if (parts.size == 2) map[parts[0]] = parts[1]
-            }
-        } catch (_: Exception) {}
-        map
+    val packageName = theme.overlays.firstOrNull()?.packageName.orEmpty()
+    val previewId = remember(context, packageName) {
+        getLocalPreviewResId(context, packageName)
     }
-
-    val packageName = theme.overlays.firstOrNull()?.packageName ?: ""
-    val prefix = previewMap[packageName] ?: ""
-    val resIds = if (prefix.isNotEmpty()) {
-        (1..4).mapNotNull { i ->
-            val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
-            if (id != 0) id else null
-        }
-    } else emptyList()
+    val imageUrl = theme.previewImages.firstOrNull { it.isNotBlank() }
+    val installed = installState is ThemeInstallState.Installed ||
+        installState is ThemeInstallState.InstalledInactive
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.size(54.dp).clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
     ) {
-        if (resIds.isNotEmpty()) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (resId in resIds) {
-                    Image(
-                        painter = painterResource(resId),
-                        contentDescription = null,
-                        modifier = Modifier.size(40.dp),
-                        colorFilter = ColorFilter.tint(iconTint)
-                    )
-                }
+        val fallback: @Composable () -> Unit = {
+            when {
+                theme.category == "battery_style" ->
+                    BatteryStylePreview(packageName, Modifier.fillMaxSize())
+                theme.category == "back_gesture" ->
+                    BackGesturePreview(Modifier.fillMaxSize())
+                installed && packageName.isNotEmpty() ->
+                    ThemePackagePreview(packageName, Modifier.fillMaxSize(), showSingleIcon = true)
+                else -> Icon(
+                    imageVector = themeCategoryIcon(theme.category),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+        }
+        when {
+            previewId != null -> Image(
+                painter = painterResource(previewId),
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+            )
+            imageUrl != null -> AsyncNetworkImage(
+                url = imageUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                errorContent = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallback() }
+                },
+            )
+            else -> fallback()
         }
     }
 }
@@ -1109,8 +822,7 @@ private fun EmptyState(isSearching: Boolean) {
 
 private val sPreviewMapCache = mutableMapOf<String, String>()
 
-@Composable
-private fun getLocalPreviewResIds(context: android.content.Context, packageName: String): List<Int> {
+private fun getLocalPreviewResId(context: android.content.Context, packageName: String): Int? {
     if (sPreviewMapCache.isEmpty()) {
         try {
             val entries = context.resources.getStringArray(R.array.overlay_preview_map)
@@ -1120,9 +832,9 @@ private fun getLocalPreviewResIds(context: android.content.Context, packageName:
             }
         } catch (_: Exception) {}
     }
-    val prefix = sPreviewMapCache[packageName] ?: return emptyList()
-    return (1..4).mapNotNull { i ->
-        val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
-        if (id != 0) id else null
+    val prefix = sPreviewMapCache[packageName] ?: return null
+    return (1..4).firstNotNullOfOrNull { index ->
+        context.resources.getIdentifier("${prefix}_$index", "drawable", context.packageName)
+            .takeIf { it != 0 }
     }
 }
